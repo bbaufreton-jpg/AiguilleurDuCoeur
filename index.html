@@ -226,7 +226,7 @@
       </div>
       <button id="leg1Btn" type="button" class="active" onclick="setLeg(1)">Tronçon 1</button>
       <button id="leg2Btn" type="button" onclick="setLeg(2)">Tronçon 2</button>
-      <button type="button" class="primary" onclick="refreshNow()">Actualiser</button>
+      <button type="button" class="primary" onclick="refreshNow(true)">Actualiser</button>
       <label class="chk">
         <input id="autoInput" type="checkbox" checked onchange="toggleAuto()" />
         Auto
@@ -347,6 +347,8 @@
       "4Y624": ["OCN7DS", "OCN624", "4Y624"]
     };
 
+    const MIN_LAYOVER_TURNAROUND_SEC = 45 * 60; // Marge minimale au sol en correspondance (45 min)
+
     const state = {
       leg: 1,
       auto: true,
@@ -424,6 +426,19 @@
       return 2 * r * Math.asin(Math.sqrt(a));
     }
 
+    // Estimation réaliste d'un temps de vol en secondes selon la distance à vol d'oiseau
+    function estimateFlightDurationSec(fromApt, toApt, liveSpeedMs = null) {
+      if (!fromApt || !toApt) return null;
+      const km = distKm(fromApt.lat, fromApt.lon, toApt.lat, toApt.lon);
+      if (liveSpeedMs && liveSpeedMs > 60) {
+        return (km * 1000) / liveSpeedMs;
+      }
+      // Vitesse moyenne bloc-à-bloc (roulage + montée/descente + croisière) : ~540 km/h sur court/moyen-courrier
+      const avgSpeedKmh = km < 600 ? 480 : 620;
+      const airborneSec = (km / avgSpeedKmh) * 3600;
+      return airborneSec + 15 * 60; // +15 min de marge roulage/approche
+    }
+
     function fmtClock(sec) {
       if (!sec) return "—";
       return new Date(sec * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -459,6 +474,149 @@
         return { ts: nowSec + 10 * 60, sub: `Retard probable (+${late} min)` };
       }
       return { ts: base, sub: `Prévu ${hm}` };
+    }
+
+    // Calcule l'ensemble des horaires et estimations (escale + arrivée finale) même avant décollage
+    function computeScheduleAndArrivals(now) {
+      const dep = getAirport("depCode", "depCoords");
+      const lay = getAirport("layCode", "layCoords");
+      const fin = getAirport("arrCode", "arrCoords");
+
+      const hm1 = document.getElementById("depTimeInput").value;
+      const delay1 = document.getElementById("delayInput").value;
+      const hm2 = document.getElementById("dep2TimeInput").value;
+
+      const estDep1 = getEstimatedDep(hm1, delay1, state.leg1Dep, now);
+      const startLeg1Ts = state.leg1Dep || estDep1.ts;
+
+      const onLeg1Live = state.leg === 1 && state.aircraft && !state.aircraft.onGround;
+      const liveSpeed1 = onLeg1Live && state.aircraft.velocityMs > 25 ? state.aircraft.velocityMs : null;
+
+      // 1. Arrivée escale (ou arrivée directe si pas d'escale)
+      let layArrTs = state.leg1Arr || null;
+      let layArrSub = lay ? (lay.code || lay.name) : "Sans escale";
+      let leg1RemSec = null;
+
+      if (lay) {
+        if (state.leg1Arr) {
+          layArrSub = `Posé à ${lay.code || lay.name}`;
+          leg1RemSec = 0;
+        } else if (onLeg1Live) {
+          const dKm = distKm(state.aircraft.lat, state.aircraft.lon, lay.lat, lay.lon);
+          if (liveSpeed1) {
+            leg1RemSec = (dKm * 1000) / liveSpeed1;
+            layArrTs = now + leg1RemSec;
+            layArrSub = `Est. via live (${Math.round(dKm)} km)`;
+          } else {
+            const dur1 = estimateFlightDurationSec(dep, lay, null) || 4500;
+            layArrTs = (startLeg1Ts || now) + dur1;
+            leg1RemSec = Math.max(0, layArrTs - now);
+            layArrSub = `Est. (${Math.round(dKm)} km)`;
+          }
+        } else if (startLeg1Ts) {
+          const dur1 = estimateFlightDurationSec(dep, lay, null) || 4500;
+          layArrTs = startLeg1Ts + dur1;
+          leg1RemSec = Math.max(0, layArrTs - now);
+          layArrSub = state.leg1Dep ? "En vol / estimé" : "Est. avant décollage";
+        }
+      }
+
+      // 2. Départ tronçon 2 (si escale)
+      const schedDep2Ts = hmToUnix(hm2, now);
+      const delaySec = Math.max(0, (estDep1.ts && hmToUnix(hm1, now)) ? (estDep1.ts - hmToUnix(hm1, now)) : 0);
+      let estDep2Ts = state.leg2Dep || null;
+      if (!estDep2Ts) {
+        if (schedDep2Ts) {
+          estDep2Ts = schedDep2Ts + delaySec;
+        } else if (layArrTs) {
+          estDep2Ts = layArrTs + MIN_LAYOVER_TURNAROUND_SEC;
+        }
+        if (layArrTs && estDep2Ts && estDep2Ts < layArrTs + MIN_LAYOVER_TURNAROUND_SEC) {
+          estDep2Ts = layArrTs + MIN_LAYOVER_TURNAROUND_SEC;
+        }
+      }
+
+      // 3. Arrivée finale
+      const onLeg2Live = state.leg === 2 && state.aircraft && !state.aircraft.onGround;
+      const liveSpeed2 = onLeg2Live && state.aircraft.velocityMs > 25 ? state.aircraft.velocityMs : null;
+
+      let finArrTs = null;
+      let finArrSub = fin ? (fin.code || fin.name) : "Non définie";
+      let leg2RemSec = null;
+
+      if (!lay) {
+        // Vol direct : Départ -> Arrivée finale
+        finArrTs = state.leg1Arr || null;
+        if (state.leg1Arr) {
+          finArrSub = `Posé à ${fin ? (fin.code || fin.name) : "destination"}`;
+          leg1RemSec = 0;
+        } else if (fin && onLeg1Live) {
+          const dKm = distKm(state.aircraft.lat, state.aircraft.lon, fin.lat, fin.lon);
+          if (liveSpeed1) {
+            leg1RemSec = (dKm * 1000) / liveSpeed1;
+            finArrTs = now + leg1RemSec;
+            finArrSub = `Est. via live (${Math.round(dKm)} km)`;
+          } else {
+            const dur = estimateFlightDurationSec(dep, fin, null) || 5400;
+            finArrTs = (startLeg1Ts || now) + dur;
+            leg1RemSec = Math.max(0, finArrTs - now);
+            finArrSub = `Est. (${Math.round(dKm)} km)`;
+          }
+        } else if (fin && startLeg1Ts) {
+          const dur = estimateFlightDurationSec(dep, fin, null) || 5400;
+          finArrTs = startLeg1Ts + dur;
+          leg1RemSec = Math.max(0, finArrTs - now);
+          finArrSub = "Est. avant décollage";
+        }
+      } else {
+        // Vol avec escale : Escale -> Arrivée finale
+        finArrTs = state.leg2Arr || null;
+        if (state.leg2Arr) {
+          finArrSub = `Posé à ${fin ? (fin.code || fin.name) : "destination"}`;
+          leg2RemSec = 0;
+        } else if (fin && onLeg2Live) {
+          const dKm = distKm(state.aircraft.lat, state.aircraft.lon, fin.lat, fin.lon);
+          if (liveSpeed2) {
+            leg2RemSec = (dKm * 1000) / liveSpeed2;
+            finArrTs = now + leg2RemSec;
+            finArrSub = `Est. via live (${Math.round(dKm)} km)`;
+          } else {
+            const dur2 = estimateFlightDurationSec(lay, fin, null) || 5400;
+            finArrTs = (state.leg2Dep || estDep2Ts || now) + dur2;
+            leg2RemSec = Math.max(0, finArrTs - now);
+            finArrSub = `Est. (${Math.round(dKm)} km)`;
+          }
+        } else if (fin && estDep2Ts) {
+          const dur2 = estimateFlightDurationSec(lay, fin, null) || 5400;
+          finArrTs = estDep2Ts + dur2;
+          leg2RemSec = Math.max(0, finArrTs - now);
+          finArrSub = state.leg1Arr ? "Est. après escale" : "Est. avant départ";
+        }
+      }
+
+      // Durée restante affichée sur la carte "Durée restante"
+      let remDisplaySec = null;
+      let remDisplaySub = "En attente";
+      if (!lay) {
+        remDisplaySec = leg1RemSec;
+        remDisplaySub = fin ? `Vers ${fin.code || fin.name}` : "Destination non définie";
+      } else if (state.leg === 1 && !state.leg1Arr) {
+        remDisplaySec = leg1RemSec;
+        remDisplaySub = `Tronçon 1 vers ${lay.code || lay.name}`;
+      } else {
+        remDisplaySec = leg2RemSec;
+        remDisplaySub = fin ? `Tronçon 2 vers ${fin.code || fin.name}` : "Destination non définie";
+      }
+
+      return {
+        estDep: estDep1,
+        layArrTs,
+        layArrSub,
+        finArrTs,
+        finArrSub,
+        remDisplaySec,
+        remDisplaySub
+      };
     }
 
     function getTargets() {
@@ -505,8 +663,6 @@
     }
 
     async function fetchLive(exact, prefix) {
-      // Sans proxy, les appels directs depuis GitHub Pages sont bloqués par CORS sur ces APIs.
-      // On évite donc de boucler inutilement sur des requêtes bloquées si CORS_PROXY_URL est vide.
       if (!CORS_PROXY_URL && window.location.protocol.startsWith("http") && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
         throw new Error("CORS bloqué sur GitHub Pages : configure CORS_PROXY_URL ou utilise Démo");
       }
@@ -782,42 +938,24 @@
       const now = Math.floor(Date.now() / 1000);
       const lay = getAirport("layCode", "layCoords");
       const fin = getAirport("arrCode", "arrCoords");
-      const hm = state.leg === 2 ? document.getElementById("dep2TimeInput").value : document.getElementById("depTimeInput").value;
-      const delay = state.leg === 1 ? document.getElementById("delayInput").value : 0;
       const actDep = state.leg === 2 ? state.leg2Dep : state.leg1Dep;
 
-      const est = getEstimatedDep(hm, delay, actDep, now);
-      document.getElementById("estDepVal").textContent = fmtClock(est.ts);
-      document.getElementById("estDepSub").textContent = est.sub;
+      const schedule = computeScheduleAndArrivals(now);
+
+      document.getElementById("estDepVal").textContent = fmtClock(schedule.estDep.ts);
+      document.getElementById("estDepSub").textContent = schedule.estDep.sub;
 
       document.getElementById("actDepVal").textContent = fmtClock(actDep);
       document.getElementById("actDepSub").textContent = actDep ? `Tronçon ${state.leg}` : "Non détecté";
 
-      const dest = state.leg === 1 && lay ? lay : fin;
-      let remVal = "—";
-      let remSub = dest ? `Vers ${dest.code || dest.name}` : "Destination non définie";
-      if (state.aircraft && dest) {
-        const dKm = distKm(state.aircraft.lat, state.aircraft.lon, dest.lat, dest.lon);
-        if (state.aircraft.onGround && dKm <= 20) {
-          remVal = "Arrivé";
-          remSub = `${dest.code || dest.name}`;
-        } else if (state.aircraft.velocityMs && state.aircraft.velocityMs > 25) {
-          const remSec = (dKm * 1000) / state.aircraft.velocityMs;
-          remVal = fmtDur(remSec);
-          remSub = `${Math.round(dKm)} km · Arr. est. ${fmtClock(now + remSec)}`;
-        } else {
-          remSub = `${Math.round(dKm)} km restants`;
-        }
-      }
-      document.getElementById("remVal").textContent = remVal;
-      document.getElementById("remSub").textContent = remSub;
+      document.getElementById("remVal").textContent = schedule.remDisplaySec != null ? fmtDur(schedule.remDisplaySec) : "—";
+      document.getElementById("remSub").textContent = schedule.remDisplaySub;
 
-      document.getElementById("layArrVal").textContent = lay ? fmtClock(state.leg1Arr) : "Direct";
-      document.getElementById("layArrSub").textContent = lay ? (lay.code || lay.name) : "Sans escale";
+      document.getElementById("layArrVal").textContent = lay ? fmtClock(schedule.layArrTs) : "Direct";
+      document.getElementById("layArrSub").textContent = lay ? schedule.layArrSub : "Sans escale";
 
-      const finArr = state.leg2Arr || (!lay ? state.leg1Arr : null);
-      document.getElementById("finArrVal").textContent = fmtClock(finArr);
-      document.getElementById("finArrSub").textContent = fin ? (fin.code || fin.name) : "Non définie";
+      document.getElementById("finArrVal").textContent = fmtClock(schedule.finArrTs);
+      document.getElementById("finArrSub").textContent = schedule.finArrSub;
 
       if (state.aircraft) {
         const pos = [state.aircraft.lat, state.aircraft.lon];
