@@ -1,1379 +1,1091 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Suivi de vol</title>
-
-  <!-- Police Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
-
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-          },
-        },
-      },
-    };
-  </script>
-
-  <!-- Leaflet CSS -->
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Suivi de vol — Départ, Escale & Arrivée finale</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-
   <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-soft: #e0f2fe;
+      --layover: #d97706;
+      --layover-soft: #fef3c7;
+      --ok: #15803d;
+      --ok-soft: #dcfce7;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+    }
+
+    * { box-sizing: border-box; }
+
     body {
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .field input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 500;
+      outline: none;
+      width: 96px;
+    }
+
+    .field input.code-input {
+      width: 56px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .field input.flight-input {
+      width: 84px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .field input.time-input {
+      width: 72px;
+    }
+
+    .field input.delay-input {
+      width: 54px;
+    }
+
+    .field input.coords-input {
+      width: 118px;
+      font-size: 0.78rem;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: var(--surface-alt);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    button.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    button.active-toggle {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent-hover);
+    }
+
+    .auto-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .leg-switch {
+      display: inline-flex;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .leg-switch button {
+      border: none;
+      border-radius: 0;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+
+    .leg-switch button.selected {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .candidates-bar {
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px;
+      background: var(--accent-soft);
+      border-bottom: 1px solid #bae6fd;
+      font-size: 0.84rem;
+    }
+
+    .candidates-bar button {
+      padding: 4px 9px;
+      font-size: 0.8rem;
+      background: #ffffff;
+    }
+
+    .candidates-bar button.locked {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .card .label {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    .card .value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin-top: 3px;
+      color: var(--text);
+    }
+
+    .card .sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .map-wrap {
+      padding: 0 16px 12px;
     }
 
     #map {
+      height: 54vh;
+      min-height: 340px;
       width: 100%;
-      height: 430px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      overflow: hidden;
     }
 
-    @media (min-width: 768px) {
-      #map {
-        height: 490px;
-      }
-    }
-
-    .plane-marker {
+    .status-bar {
+      padding: 0 16px 16px;
       display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
       align-items: center;
-      justify-content: center;
-      width: 34px;
-      height: 34px;
-      transition: transform 0.3s ease;
+      gap: 8px;
+      font-size: 0.84rem;
+      color: var(--muted);
     }
 
-    .airport-pill {
+    .badge {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 9999px;
-      font-size: 11px;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
       font-weight: 600;
-      line-height: 1.2;
-      white-space: nowrap;
-      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
-      border: 1.5px solid #ffffff;
-      transform: translate(-50%, -125%);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
     }
 
-    .airport-pill-dep {
-      background: #0f172a;
-      color: #ffffff;
+    .badge.ok {
+      background: var(--ok-soft);
+      border-color: #bbf7d0;
+      color: var(--ok);
     }
 
-    .airport-pill-lay {
-      background: #d97706;
-      color: #ffffff;
+    .badge.warn {
+      background: var(--warn-soft);
+      border-color: #fde68a;
+      color: var(--warn);
     }
 
-    .airport-pill-arr {
-      background: #0284c7;
-      color: #ffffff;
+    .airport-label {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 2px 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
     }
   </style>
 </head>
-<body class="min-h-screen bg-slate-50 text-slate-900 antialiased">
-
-  <main class="mx-auto max-w-5xl px-4 py-5 space-y-3.5">
-
-    <!-- 1. FORMULAIRE COMPACT : DÉPART, ESCALE, ARRIVÉE FINALE & VOL -->
-    <form
-      id="flightForm"
-      onsubmit="event.preventDefault(); startTracking();"
-      class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3"
-    >
-      <!-- Ligne principale : Départ, Escale (si active), Arrivée finale -->
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <div>
-          <label for="originInput" class="mb-1 block text-xs font-medium text-slate-600">
-            Aéroport de départ
-          </label>
-          <input
-            id="originInput"
-            list="airportList"
-            type="text"
-            value="HAJ"
-            placeholder="Ex. HAJ, CDG, LYS"
-            class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600 focus:bg-white"
-          />
-        </div>
-
-        <div id="layoverAirportCol" class="hidden">
-          <label for="layoverAirportInput" class="mb-1 block text-xs font-medium text-amber-800">
-            Escale
-          </label>
-          <input
-            id="layoverAirportInput"
-            list="airportList"
-            type="text"
-            value="MUC"
-            placeholder="Ex. MUC, FRA, CDG"
-            class="w-full rounded-lg border border-amber-300 bg-amber-50/60 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder-slate-400 outline-none focus:border-amber-600 focus:bg-white"
-          />
-        </div>
-
-        <div id="destCol" class="sm:col-span-2">
-          <label for="destInput" class="mb-1 block text-xs font-medium text-slate-600">
-            Arrivée finale
-          </label>
-          <input
-            id="destInput"
-            list="airportList"
-            type="text"
-            value="LYS"
-            placeholder="Ex. LYS, CDG, NCE"
-            class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600 focus:bg-white"
-          />
-        </div>
+<body>
+  <header class="topbar">
+    <div class="row">
+      <div class="field">
+        <label for="flightInput">Vol</label>
+        <input id="flightInput" class="flight-input" type="text" value="VL2093" placeholder="VL2093" />
       </div>
-
-      <datalist id="airportList">
-        <option value="LYS">Lyon-Saint-Exupéry</option>
-        <option value="MUC">Munich</option>
-        <option value="HAJ">Hanovre</option>
-        <option value="CDG">Paris-Charles-de-Gaulle</option>
-        <option value="ORY">Paris-Orly</option>
-        <option value="NCE">Nice</option>
-        <option value="MRS">Marseille</option>
-        <option value="TLS">Toulouse</option>
-        <option value="FRA">Francfort</option>
-        <option value="LHR">Londres-Heathrow</option>
-        <option value="BCN">Barcelone</option>
-        <option value="FCO">Rome-Fiumicino</option>
-        <option value="AMS">Amsterdam</option>
-        <option value="ZRH">Zurich</option>
-      </datalist>
-
-      <!-- Ligne vol : Numéro de vol, Alias/ICAO24, Départ estimé -->
-      <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <div>
-          <label for="flightInput" class="mb-1 block text-xs font-medium text-slate-600">
-            Vol ou callsign
-          </label>
-          <input
-            id="flightInput"
-            type="text"
-            value="VL2093"
-            placeholder="Ex. VL2093, 4Y624"
-            class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600 focus:bg-white"
-          />
-        </div>
-
-        <div>
-          <label for="aliasInput" class="mb-1 block text-xs font-medium text-slate-600">
-            Alias / Callsign / ICAO24 (optionnel)
-          </label>
-          <input
-            id="aliasInput"
-            type="text"
-            value="LHX2093"
-            placeholder="Ex. OCN7DS ou 3c58a9"
-            class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600 focus:bg-white"
-          />
-        </div>
-
-        <div>
-          <label for="estDepInput" class="mb-1 block text-xs font-medium text-slate-600">
-            Départ estimé (HH:MM)
-          </label>
-          <input
-            id="estDepInput"
-            type="text"
-            value="13:35"
-            placeholder="Ex. 13:35"
-            class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600 focus:bg-white"
-          />
-        </div>
+      <div class="field">
+        <label for="callsignInput">Callsign / ICAO24</label>
+        <input id="callsignInput" type="text" value="LHX2093" placeholder="Optionnel" />
       </div>
-
-      <!-- Détails optionnels du 2e tronçon quand l'escale est active -->
-      <div id="secondLegExtra" class="hidden rounded-lg border border-amber-200 bg-amber-50/40 p-2.5">
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:items-end">
-          <div>
-            <label for="secondFlightInput" class="mb-1 block text-xs font-medium text-slate-600">
-              2e vol après escale (optionnel)
-            </label>
-            <input
-              id="secondFlightInput"
-              type="text"
-              value="4Y624"
-              placeholder="Ex. 4Y624 ou OCN7DS"
-              class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600"
-            />
-          </div>
-
-          <div>
-            <label for="secondAliasInput" class="mb-1 block text-xs font-medium text-slate-600">
-              2e alias / ICAO24 (optionnel)
-            </label>
-            <input
-              id="secondAliasInput"
-              type="text"
-              value="OCN7DS"
-              placeholder="Ex. OCN7DS"
-              class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder-slate-400 outline-none focus:border-sky-600"
-            />
-          </div>
-
-          <div class="flex items-center gap-1.5">
-            <button
-              id="switchLegBtn"
-              type="button"
-              onclick="toggleActiveLeg()"
-              class="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-            >
-              Tronçon 1 → Tronçon 2
-            </button>
-            <button
-              type="button"
-              onclick="removeLayover()"
-              class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-800"
-            >
-              Retirer
-            </button>
-          </div>
-        </div>
+      <div class="field">
+        <label for="depTimeInput">Départ prévu</label>
+        <input id="depTimeInput" class="time-input" type="time" value="13:35" />
       </div>
-
-      <!-- Barre d'actions sobre -->
-      <div class="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="submit"
-            class="rounded-lg bg-slate-900 px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-slate-800"
-          >
-            Suivre
-          </button>
-          <button
-            type="button"
-            onclick="refreshNow()"
-            class="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            Actualiser
-          </button>
-          <button
-            id="addLayoverBtn"
-            type="button"
-            onclick="toggleLayover()"
-            class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-          >
-            + Escale
-          </button>
-        </div>
-
-        <div class="flex items-center gap-3">
-          <label class="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700 select-none">
-            <input
-              id="autoCheckbox"
-              type="checkbox"
-              checked
-              onchange="toggleAuto()"
-              class="h-4 w-4 rounded border-slate-300 accent-slate-900"
-            />
-            <span>Auto</span>
-          </label>
-          <button
-            id="demoBtn"
-            type="button"
-            onclick="toggleDemo()"
-            class="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100"
-            title="Simuler un trajet avec les 3 aéroports si le vol n'est pas encore en l'air"
-          >
-            Démo
-          </button>
-        </div>
+      <div class="field">
+        <label for="delayInput">Retard est. (min)</label>
+        <input id="delayInput" class="delay-input" type="number" step="5" value="0" title="Retard estimé en minutes (ex: 15 ou -5)" />
       </div>
-    </form>
-
-    <!-- 2. CANDIDATS ADS-B DISCRETS SI PLUSIEURS AVIONS PARTAGENT LE PRÉFIXE -->
-    <div
-      id="candidatesBar"
-      class="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-2 shadow-sm"
-    >
-      <div class="flex flex-wrap items-center gap-2">
-        <span id="candidatesLabel" class="text-xs font-medium text-slate-500"></span>
-        <div id="candidatesButtons" class="flex flex-wrap items-center gap-1.5"></div>
-        <button
-          id="unlockBtn"
-          type="button"
-          onclick="unlockAircraft()"
-          class="hidden rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-        >
-          Déverrouiller
-        </button>
+      <div class="leg-switch" title="Étape actuellement suivie">
+        <button id="leg1Btn" type="button" class="selected" onclick="selectLeg(1)">Tronçon 1 (→ Escale)</button>
+        <button id="leg2Btn" type="button" onclick="selectLeg(2)">Tronçon 2 (→ Finale)</button>
       </div>
+      <button type="button" class="primary" onclick="refreshNow()">Actualiser</button>
+      <label class="auto-label">
+        <input id="autoCheckbox" type="checkbox" checked onchange="toggleAuto()" />
+        Auto (20s)
+      </label>
+      <button id="demoBtn" type="button" onclick="toggleDemo()">Démo</button>
     </div>
 
-    <!-- 3. RÉSUMÉ CLAIR : DÉPART, ESCALE, DURÉE RESTANTE, ARRIVÉE FINALE -->
-    <section class="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div id="lblCard1" class="text-xs font-medium text-slate-500">Départ (HAJ)</div>
-        <div id="valCard1" class="mt-1 text-xl font-semibold text-slate-900">13:35</div>
-        <div id="subCard1" class="mt-0.5 text-xs text-slate-500">Réel : —</div>
+    <div class="row">
+      <div class="field">
+        <label for="depAirportInput">Départ</label>
+        <input id="depAirportInput" class="code-input" type="text" value="HAJ" placeholder="HAJ" />
+        <input id="depCoordsInput" class="coords-input" type="text" value="52.4611, 9.6851" placeholder="lat, lon" />
       </div>
-
-      <div class="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div id="lblCard2" class="text-xs font-medium text-slate-500">Durée restante</div>
-        <div id="valCard2" class="mt-1 text-xl font-semibold text-slate-900">—</div>
-        <div id="subCard2" class="mt-0.5 text-xs text-slate-500">Vers LYS</div>
+      <div class="field">
+        <label for="layoverAirportInput">Escale</label>
+        <input id="layoverAirportInput" class="code-input" type="text" value="MUC" placeholder="Aucune" />
+        <input id="layoverCoordsInput" class="coords-input" type="text" value="48.3538, 11.7861" placeholder="lat, lon (optionnel)" />
       </div>
-
-      <div id="cardLayover" class="hidden rounded-xl border border-amber-200 bg-amber-50/40 p-3.5 shadow-sm">
-        <div id="lblCardLayover" class="text-xs font-medium text-amber-800">Escale (MUC)</div>
-        <div id="valCardLayover" class="mt-1 text-xl font-semibold text-slate-900">—</div>
-        <div id="subCardLayover" class="mt-0.5 text-xs text-slate-500">Arrivée escale</div>
+      <div class="field">
+        <label for="arrAirportInput">Arrivée finale</label>
+        <input id="arrAirportInput" class="code-input" type="text" value="LYS" placeholder="LYS" />
+        <input id="arrCoordsInput" class="coords-input" type="text" value="45.7256, 5.0811" placeholder="lat, lon" />
       </div>
-
-      <div id="cardFinal" class="col-span-2 sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div id="lblCardFinal" class="text-xs font-medium text-slate-500">Arrivée finale (LYS)</div>
-        <div id="valCardFinal" class="mt-1 text-xl font-semibold text-slate-900">—</div>
-        <div id="subCardFinal" class="mt-0.5 text-xs text-slate-500">Destination finale</div>
+      <div class="field">
+        <label for="flight2Input">Vol tronçon 2</label>
+        <input id="flight2Input" class="flight-input" type="text" value="4Y624" placeholder="Optionnel" />
       </div>
-    </section>
-
-    <!-- 4. CARTE LEAFLET AVEC DÉPART, ESCALE & ARRIVÉE FINALE -->
-    <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div id="map"></div>
-      <div
-        id="infoLine"
-        class="border-t border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-2"
-      >
-        <span id="telemetrySummary">Trajet : HAJ → LYS · Altitude : — · Vitesse : —</span>
-        <span id="updateSummary" class="text-slate-500">Dernière mise à jour : —</span>
+      <div class="field">
+        <label for="dep2TimeInput">Départ 2 prévu</label>
+        <input id="dep2TimeInput" class="time-input" type="time" value="16:35" />
       </div>
-    </section>
+    </div>
+  </header>
 
-  </main>
+  <div id="candidatesBar" class="candidates-bar">
+    <span id="candidatesLabel">Avions correspondants :</span>
+    <div id="candidatesList" class="row" style="gap: 6px;"></div>
+    <button id="unlockBtn" type="button" style="display:none;" onclick="unlockAircraft()">Déverrouiller</button>
+  </div>
 
-  <!-- Leaflet JS -->
+  <section class="cards">
+    <div class="card">
+      <div class="label">Départ estimé</div>
+      <div id="cardEstDep" class="value">—</div>
+      <div id="cardEstDepSub" class="sub">En attente</div>
+    </div>
+    <div class="card">
+      <div class="label">Départ réel</div>
+      <div id="cardActDep" class="value">—</div>
+      <div id="cardActDepSub" class="sub">Non détecté</div>
+    </div>
+    <div class="card">
+      <div class="label">Durée restante</div>
+      <div id="cardRem" class="value">—</div>
+      <div id="cardRemSub" class="sub">Vers destination active</div>
+    </div>
+    <div class="card">
+      <div class="label">Arrivée escale</div>
+      <div id="cardLayoverArr" class="value">—</div>
+      <div id="cardLayoverArrSub" class="sub">Escale</div>
+    </div>
+    <div class="card">
+      <div class="label">Arrivée finale</div>
+      <div id="cardFinalArr" class="value">—</div>
+      <div id="cardFinalArrSub" class="sub">Destination finale</div>
+    </div>
+  </section>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+  </div>
+
+  <footer class="status-bar">
+    <div class="row">
+      <span id="statusBadge" class="badge">Prêt</span>
+      <span id="telemetryText">Aucune position reçue</span>
+    </div>
+    <div id="metaText">Dernière mise à jour : —</div>
+  </footer>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
   <script>
-    /**
-     * ============================================================================
-     * DONNÉES DE RÉFÉRENCE (AÉROPORTS & PRÉFIXES IATA -> ICAO)
-     * ============================================================================
-     */
+    // Relai CORS optionnel uniquement pour OpenSky si nécessaire :
+    // ex. "https://ton-worker.workers.dev/?url="
+    const OPENSKY_CORS_PROXY = "";
+
     const AIRPORTS = {
-      LYS: { code: 'LYS', name: 'Lyon', lat: 45.7256, lon: 5.0811 },
-      MUC: { code: 'MUC', name: 'Munich', lat: 48.3538, lon: 11.7861 },
-      HAJ: { code: 'HAJ', name: 'Hanovre', lat: 52.4611, lon: 9.6851 },
-      CDG: { code: 'CDG', name: 'Paris CDG', lat: 49.0097, lon: 2.5479 },
-      ORY: { code: 'ORY', name: 'Paris Orly', lat: 48.7233, lon: 2.3794 },
-      NCE: { code: 'NCE', name: 'Nice', lat: 43.6584, lon: 7.2159 },
-      MRS: { code: 'MRS', name: 'Marseille', lat: 43.4367, lon: 5.2150 },
-      TLS: { code: 'TLS', name: 'Toulouse', lat: 43.6291, lon: 1.3638 },
-      FRA: { code: 'FRA', name: 'Francfort', lat: 50.0379, lon: 8.5622 },
-      LHR: { code: 'LHR', name: 'Londres LHR', lat: 51.4700, lon: -0.4543 },
-      BCN: { code: 'BCN', name: 'Barcelone', lat: 41.2974, lon: 2.0833 },
-      FCO: { code: 'FCO', name: 'Rome FCO', lat: 41.8003, lon: 12.2389 },
-      AMS: { code: 'AMS', name: 'Amsterdam', lat: 52.3105, lon: 4.7683 },
-      ZRH: { code: 'ZRH', name: 'Zurich', lat: 47.4647, lon: 8.5492 },
+      HAJ: { name: "Hanovre", lat: 52.4611, lon: 9.6851 },
+      MUC: { name: "Munich", lat: 48.3538, lon: 11.7861 },
+      LYS: { name: "Lyon", lat: 45.7256, lon: 5.0811 },
+      CDG: { name: "Paris CDG", lat: 49.0097, lon: 2.5479 },
+      ORY: { name: "Paris Orly", lat: 48.7262, lon: 2.3652 },
+      FRA: { name: "Francfort", lat: 50.0379, lon: 8.5622 },
+      AMS: { name: "Amsterdam", lat: 52.3105, lon: 4.7683 },
+      NCE: { name: "Nice", lat: 43.6584, lon: 7.2159 },
+      MRS: { name: "Marseille", lat: 43.4367, lon: 5.2150 },
+      TLS: { name: "Toulouse", lat: 43.6291, lon: 1.3638 },
+      BCN: { name: "Barcelone", lat: 41.2974, lon: 2.0833 },
+      FCO: { name: "Rome Fiumicino", lat: 41.8003, lon: 12.2389 },
+      LHR: { name: "Londres Heathrow", lat: 51.4700, lon: -0.4543 }
     };
 
     const IATA_TO_ICAO = {
-      VL: 'LHX',
-      '4Y': 'OCN',
-      AF: 'AFR',
-      TO: 'TVF',
-      U2: 'EZY',
-      LH: 'DLH',
-      BA: 'BAW',
-      FR: 'RYR',
-      KL: 'KLM',
-      LX: 'SWR',
-      IB: 'IBE',
-      VY: 'VLG',
+      VL: "LHX",
+      "4Y": "OCN",
+      AF: "AFR",
+      TO: "TVF",
+      U2: "EZY",
+      LH: "DLH",
+      BA: "BAW",
+      KL: "KLM",
+      LX: "SWR",
+      SN: "BEL",
+      IB: "IBE",
+      VY: "VLG",
+      FR: "RYR"
     };
 
     const KNOWN_ALIASES = {
-      VL2093: ['LHX2093', 'VL2093'],
-      '4Y624': ['OCN7DS', 'OCN624', '4Y624'],
+      VL2093: ["LHX2093", "VL2093"],
+      "4Y624": ["OCN7DS", "OCN624", "4Y624"]
     };
 
-    const POLL_INTERVAL_MS = 20000;
-
-    /**
-     * ============================================================================
-     * ÉTAT DE L'APPLICATION
-     * ============================================================================
-     */
     const state = {
-      originRaw: 'HAJ',
-      origin: { ...AIRPORTS.HAJ },
-      hasLayover: false,
-      layoverRaw: 'MUC',
-      layover: { ...AIRPORTS.MUC },
-      destRaw: 'LYS',
-      dest: { ...AIRPORTS.LYS },
-      flightInput: 'VL2093',
-      aliasInput: 'LHX2093',
-      secondFlightInput: '4Y624',
-      secondAliasInput: 'OCN7DS',
-      estDeparture: '13:35',
-      activeLeg: 1, // 1 = Départ -> Escale (ou Arrivée finale) ; 2 = Escale -> Arrivée finale
-      actualDepartureUnix: null,
-      layoverArrivalUnix: null,
-      finalArrivalUnix: null,
+      activeLeg: 1,
+      auto: true,
+      demo: false,
+      demoStep: 0,
       lockedIcao24: null,
-      autoRefresh: true,
-      demoActive: false,
-      demoStep: 0.35,
-      pollTimer: null,
-      isFetching: false,
-      lastUpdateUnix: null,
-      statusNote: '',
-      currentFlight: null,
       candidates: [],
+      aircraft: null, // dernière position valide connue
       trail: [],
+      leg1ActualDep: null,
+      leg1ActualArr: null,
+      leg2ActualDep: null,
+      leg2ActualArr: null,
+      lastSource: null,
+      lastPollTs: null,
+      lastError: null
     };
 
-    function getActiveLegDestination() {
-      if (state.hasLayover && state.activeLeg === 1) {
-        return state.layover;
-      }
-      return state.dest;
-    }
+    const map = L.map("map").setView([49.2, 8.5], 5);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
 
-    function getActiveFlightQuery() {
-      if (state.hasLayover && state.activeLeg === 2 && state.secondFlightInput) {
-        return state.secondFlightInput;
-      }
-      return state.flightInput;
-    }
-
-    function getActiveAliasQuery() {
-      if (state.hasLayover && state.activeLeg === 2 && state.secondAliasInput) {
-        return state.secondAliasInput;
-      }
-      return state.aliasInput;
-    }
-
-    /**
-     * ============================================================================
-     * CARTE LEAFLET (DÉPART, ESCALE, ARRIVÉE FINALE & TRACÉS)
-     * ============================================================================
-     */
-    let map = null;
+    const airportLayer = L.layerGroup().addTo(map);
+    const routeLine1 = L.polyline([], { color: "#0284c7", weight: 3, dashArray: "6 6" }).addTo(map);
+    const routeLine2 = L.polyline([], { color: "#d97706", weight: 3, dashArray: "6 6" }).addTo(map);
+    const trailLine = L.polyline([], { color: "#0f172a", weight: 3.5 }).addTo(map);
     let planeMarker = null;
-    let trailLine = null;
-    let routeLine = null;
-    let originMarker = null;
-    let originLabel = null;
-    let layoverMarker = null;
-    let layoverLabel = null;
-    let destMarker = null;
-    let destLabel = null;
-    let boundsFittedOnce = false;
 
-    function initMap() {
-      try {
-        map = L.map('map').setView([49.2, 8.2], 6);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 18,
-          attribution: '&copy; OpenStreetMap',
-        }).addTo(map);
-
-        routeLine = L.polyline([], {
-          color: '#64748b',
-          weight: 2,
-          dashArray: '6, 6',
-          opacity: 0.75,
-        }).addTo(map);
-
-        trailLine = L.polyline([], {
-          color: '#0284c7',
-          weight: 3.5,
-          opacity: 0.95,
-        }).addTo(map);
-
-        updateMapAirportsAndRoute(false);
-      } catch (err) {
-        console.error('Carte indisponible:', err);
-      }
+    function parseCoords(str) {
+      if (!str) return null;
+      const parts = str.split(",").map((s) => parseFloat(s.trim()));
+      if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+      return { lat: parts[0], lon: parts[1] };
     }
 
-    function makeAirportLabelIcon(roleClass, tag, code) {
-      return L.divIcon({
-        className: 'airport-label-divicon',
-        iconSize: [0, 0],
-        iconAnchor: [0, 0],
-        html: `<div class="airport-pill ${roleClass}">${tag} · ${code}</div>`,
+    function getAirportConfig(codeId, coordsId) {
+      const code = (document.getElementById(codeId).value || "").trim().toUpperCase();
+      const custom = parseCoords(document.getElementById(coordsId).value);
+      if (custom) {
+        return { code, name: (AIRPORTS[code] && AIRPORTS[code].name) || code, ...custom };
+      }
+      if (code && AIRPORTS[code]) {
+        return { code, ...AIRPORTS[code] };
+      }
+      return null;
+    }
+
+    function syncAirportCode(codeId, coordsId) {
+      const code = (document.getElementById(codeId).value || "").trim().toUpperCase();
+      if (code && AIRPORTS[code]) {
+        document.getElementById(coordsId).value = `${AIRPORTS[code].lat.toFixed(4)}, ${AIRPORTS[code].lon.toFixed(4)}`;
+      }
+      updateMapAirports();
+      render();
+    }
+
+    document.getElementById("depAirportInput").addEventListener("change", () => syncAirportCode("depAirportInput", "depCoordsInput"));
+    document.getElementById("layoverAirportInput").addEventListener("change", () => syncAirportCode("layoverAirportInput", "layoverCoordsInput"));
+    document.getElementById("arrAirportInput").addEventListener("change", () => syncAirportCode("arrAirportInput", "arrCoordsInput"));
+    ["depCoordsInput", "layoverCoordsInput", "arrCoordsInput", "depTimeInput", "delayInput", "dep2TimeInput"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", () => {
+        updateMapAirports();
+        render();
       });
-    }
+    });
 
-    function upsertAirportPoint(lat, lon, opts, roleClass, tag, code, existingMarker, existingLabel, popupText) {
-      if (!map || lat == null || lon == null) {
-        if (existingMarker && map) map.removeLayer(existingMarker);
-        if (existingLabel && map) map.removeLayer(existingLabel);
-        return { marker: null, label: null };
-      }
-
-      const pos = [lat, lon];
-      let marker = existingMarker;
-      if (!marker) {
-        marker = L.circleMarker(pos, opts).addTo(map);
-      } else {
-        marker.setLatLng(pos);
-        marker.setStyle(opts);
-      }
-      marker.bindPopup(popupText);
-
-      const icon = makeAirportLabelIcon(roleClass, tag, code);
-      let label = existingLabel;
-      if (!label) {
-        label = L.marker(pos, { icon, interactive: false }).addTo(map);
-      } else {
-        label.setLatLng(pos);
-        label.setIcon(icon);
-      }
-
-      return { marker, label };
-    }
-
-    function updateMapAirportsAndRoute(allowAutoFit = true) {
-      if (!map) return;
-
-      const origRes = upsertAirportPoint(
-        state.origin.lat,
-        state.origin.lon,
-        { radius: 7, color: '#ffffff', weight: 2, fillColor: '#0f172a', fillOpacity: 1 },
-        'airport-pill-dep',
-        'Départ',
-        state.origin.code,
-        originMarker,
-        originLabel,
-        `Départ : ${state.origin.code}`
-      );
-      originMarker = origRes.marker;
-      originLabel = origRes.label;
-
-      if (state.hasLayover && state.layover.lat != null && state.layover.lon != null) {
-        const layRes = upsertAirportPoint(
-          state.layover.lat,
-          state.layover.lon,
-          { radius: 7, color: '#ffffff', weight: 2, fillColor: '#d97706', fillOpacity: 1 },
-          'airport-pill-lay',
-          'Escale',
-          state.layover.code,
-          layoverMarker,
-          layoverLabel,
-          `Escale : ${state.layover.code}`
-        );
-        layoverMarker = layRes.marker;
-        layoverLabel = layRes.label;
-      } else {
-        const layRes = upsertAirportPoint(
-          null,
-          null,
-          {},
-          '',
-          '',
-          '',
-          layoverMarker,
-          layoverLabel,
-          ''
-        );
-        layoverMarker = layRes.marker;
-        layoverLabel = layRes.label;
-      }
-
-      const destRes = upsertAirportPoint(
-        state.dest.lat,
-        state.dest.lon,
-        { radius: 7, color: '#ffffff', weight: 2, fillColor: '#0284c7', fillOpacity: 1 },
-        'airport-pill-arr',
-        'Arrivée',
-        state.dest.code,
-        destMarker,
-        destLabel,
-        `Arrivée finale : ${state.dest.code}`
-      );
-      destMarker = destRes.marker;
-      destLabel = destRes.label;
-
-      // Tracé reliant Départ -> (Escale) -> Arrivée finale
-      const routePts = [];
-      if (state.origin.lat != null && state.origin.lon != null) {
-        routePts.push([state.origin.lat, state.origin.lon]);
-      }
-      if (state.hasLayover && state.layover.lat != null && state.layover.lon != null) {
-        routePts.push([state.layover.lat, state.layover.lon]);
-      }
-      if (state.dest.lat != null && state.dest.lon != null) {
-        routePts.push([state.dest.lat, state.dest.lon]);
-      }
-      if (routeLine) {
-        routeLine.setLatLngs(routePts);
-      }
-
-      if (allowAutoFit && !boundsFittedOnce) {
-        const fitPts = [...routePts];
-        if (state.currentFlight && state.currentFlight.lat != null && state.currentFlight.lon != null) {
-          fitPts.push([state.currentFlight.lat, state.currentFlight.lon]);
-        }
-        if (fitPts.length >= 2) {
-          map.fitBounds(L.latLngBounds(fitPts).pad(0.18));
-          boundsFittedOnce = true;
-        } else if (fitPts.length === 1) {
-          map.setView(fitPts[0], 6);
-          boundsFittedOnce = true;
-        }
-      }
-    }
-
-    function makePlaneIcon(headingDeg = 0) {
-      const deg = Number.isFinite(headingDeg) ? headingDeg : 0;
-      return L.divIcon({
-        className: 'custom-plane',
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
-        html: `
-          <div class="plane-marker" style="transform: rotate(${deg}deg);">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="#0f172a" stroke="#ffffff" stroke-width="1.3">
-              <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
-            </svg>
-          </div>
-        `,
-      });
-    }
-
-    function updateMapFlight(flight) {
-      if (!map || !flight || flight.lat == null || flight.lon == null) return;
-      const pos = [flight.lat, flight.lon];
-      const icon = makePlaneIcon(flight.heading);
-
-      if (!planeMarker) {
-        planeMarker = L.marker(pos, { icon, zIndexOffset: 500 }).addTo(map);
-      } else {
-        planeMarker.setLatLng(pos);
-        planeMarker.setIcon(icon);
-      }
-      planeMarker.bindPopup(`${flight.callsign} (${flight.icao24.toUpperCase()})`);
-
-      if (trailLine) {
-        trailLine.setLatLngs(state.trail);
-      }
-    }
-
-    /**
-     * ============================================================================
-     * CALCULS & NORMALISATION
-     * ============================================================================
-     */
     function distanceKm(lat1, lon1, lat2, lon2) {
-      const R = 6371.0;
+      const r = 6371;
       const toRad = (d) => (d * Math.PI) / 180;
       const dLat = toRad(lat2 - lat1);
       const dLon = toRad(lon2 - lon1);
-      const p1 = toRad(lat1);
-      const p2 = toRad(lat2);
       const a =
-        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
-
-    function parseAirportInput(raw, fallbackCode = 'LYS') {
-      const trimmed = (raw || '').trim();
-      const upper = trimmed.toUpperCase();
-      if (AIRPORTS[upper]) {
-        return { ...AIRPORTS[upper] };
-      }
-      const parts = trimmed.split(',').map((s) => parseFloat(s.trim()));
-      if (
-        parts.length === 2 &&
-        Number.isFinite(parts[0]) &&
-        parts[0] >= -90 &&
-        parts[0] <= 90 &&
-        Number.isFinite(parts[1]) &&
-        parts[1] >= -180 &&
-        parts[1] <= 180
-      ) {
-        return { code: `${parts[0].toFixed(2)},${parts[1].toFixed(2)}`, lat: parts[0], lon: parts[1] };
-      }
-      return { code: upper || fallbackCode, lat: null, lon: null };
-    }
-
-    function getSearchTerms(flightStr, aliasStr) {
-      const terms = new Set();
-      const f = (flightStr || '').trim().toUpperCase().replace(/\s+/g, '');
-      const a = (aliasStr || '').trim().toUpperCase().replace(/\s+/g, '');
-
-      if (f) {
-        terms.add(f);
-        if (KNOWN_ALIASES[f]) {
-          KNOWN_ALIASES[f].forEach((x) => terms.add(x));
-        }
-        const m = f.match(/^([A-Z0-9]{2})(\d+[A-Z]?)$/);
-        if (m && IATA_TO_ICAO[m[1]]) {
-          terms.add(`${IATA_TO_ICAO[m[1]]}${m[2]}`);
-        }
-      }
-      if (a) {
-        terms.add(a);
-      }
-      return Array.from(terms);
-    }
-
-    function getIcaoPrefix(flightStr, aliasStr) {
-      const f = (flightStr || '').trim().toUpperCase().replace(/\s+/g, '');
-      const a = (aliasStr || '').trim().toUpperCase().replace(/\s+/g, '');
-
-      for (const [iata, icao] of Object.entries(IATA_TO_ICAO)) {
-        if (f.startsWith(iata)) return icao;
-      }
-
-      const source = a || f;
-      const letters = source.replace(/[^A-Z]/g, '');
-      return letters.slice(0, 3);
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * r * Math.asin(Math.sqrt(a));
     }
 
     function formatTime(unixSec) {
-      if (!unixSec) return '—';
-      return new Date(unixSec * 1000).toLocaleTimeString('fr-FR', {
-        hour: '2-digit',
-        minute: '2-digit',
+      if (!unixSec) return "—";
+      return new Date(unixSec * 1000).toLocaleTimeString("fr-FR", {
+        hour: "2-digit",
+        minute: "2-digit"
       });
     }
 
-    function formatRemaining(seconds) {
-      if (seconds == null || !Number.isFinite(seconds)) return '—';
-      if (seconds <= 0) return '0 min';
-      const mins = Math.round(seconds / 60);
-      const h = Math.floor(mins / 60);
-      const m = mins % 60;
-      return h > 0 ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+    function formatDuration(sec) {
+      if (sec == null || Number.isNaN(sec)) return "—";
+      if (sec <= 0) return "0 min";
+      const totalMin = Math.round(sec / 60);
+      const h = Math.floor(totalMin / 60);
+      const m = totalMin % 60;
+      return h > 0 ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
     }
 
-    function estimateClockFromSeconds(remainingSec) {
-      if (remainingSec == null || !Number.isFinite(remainingSec) || remainingSec <= 0) return null;
-      return formatTime(Math.floor(Date.now() / 1000) + remainingSec);
+    function parseTodayTimeToUnix(hhmm, nowSec) {
+      if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+      const [h, m] = hhmm.split(":").map(Number);
+      const d = new Date(nowSec * 1000);
+      d.setHours(h, m, 0, 0);
+      return Math.floor(d.getTime() / 1000);
     }
 
-    /**
-     * ============================================================================
-     * SOURCES DE DONNÉES : OPENSKY, ADSB.LOL & MODE DÉMO
-     * ============================================================================
-     */
-    async function queryOpenSky(terms, prefix, lockedIcao24, nowSec) {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 8500);
+    function computeEstimatedDeparture(scheduledHm, delayMin, actualDepTs, nowSec) {
+      if (actualDepTs) {
+        return { ts: actualDepTs, sub: "Départ réel constaté" };
+      }
+      const baseTs = parseTodayTimeToUnix(scheduledHm, nowSec);
+      if (!baseTs) {
+        return { ts: null, sub: "Horaire non renseigné" };
+      }
+      const parsedDelay = Number(delayMin);
+      if (!Number.isNaN(parsedDelay) && parsedDelay !== 0) {
+        return {
+          ts: baseTs + parsedDelay * 60,
+          sub: `Prévu ${scheduledHm} (${parsedDelay > 0 ? "+" : ""}${parsedDelay} min)`
+        };
+      }
+      if (nowSec > baseTs + 5 * 60) {
+        const overdueMin = Math.round((nowSec - baseTs) / 60);
+        return {
+          ts: nowSec + 10 * 60,
+          sub: `Retard probable (+${overdueMin} min)`
+        };
+      }
+      return { ts: baseTs, sub: `Prévu à ${scheduledHm}` };
+    }
 
+    function getTargetTokens() {
+      const flight = (document.getElementById("flightInput").value || "").trim().toUpperCase().replace(/\s+/g, "");
+      const flight2 = (document.getElementById("flight2Input").value || "").trim().toUpperCase().replace(/\s+/g, "");
+      const customCs = (document.getElementById("callsignInput").value || "").trim().toUpperCase().replace(/\s+/g, "");
+
+      const activeCode = state.activeLeg === 2 && flight2 ? flight2 : flight;
+      const exactSet = new Set();
+      if (activeCode) exactSet.add(activeCode);
+      if (customCs) exactSet.add(customCs);
+      if (KNOWN_ALIASES[activeCode]) {
+        KNOWN_ALIASES[activeCode].forEach((a) => exactSet.add(a.toUpperCase()));
+      }
+
+      for (const [iata, icao] of Object.entries(IATA_TO_ICAO)) {
+        if (activeCode.startsWith(iata)) {
+          exactSet.add(icao + activeCode.slice(iata.length));
+        }
+      }
+
+      let prefix = "";
+      if (customCs && /^[A-Z]{2,3}/.test(customCs)) {
+        prefix = customCs.slice(0, 3);
+      } else {
+        for (const [iata, icao] of Object.entries(IATA_TO_ICAO)) {
+          if (activeCode.startsWith(iata)) {
+            prefix = icao;
+            break;
+          }
+        }
+        if (!prefix) {
+          const letters = activeCode.replace(/[^A-Z]/g, "");
+          prefix = letters.slice(0, 3);
+        }
+      }
+
+      return { exactSet, prefix };
+    }
+
+    async function fetchJsonWithTimeout(url, timeoutMs = 6500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetch('https://opensky-network.org/api/states/all', { signal: ctrl.signal });
-        clearTimeout(t);
-        if (!res.ok) throw new Error('OpenSky unavailable');
-
-        const data = await res.json();
-        const states = Array.isArray(data.states) ? data.states : [];
-        const termSet = new Set(terms.map((x) => x.toUpperCase()));
-        const lowerTermSet = new Set(terms.map((x) => x.toLowerCase()));
-        const locked = (lockedIcao24 || '').toLowerCase();
-        const pfx = (prefix || '').toUpperCase();
-
-        let match = null;
-        const cands = [];
-
-        for (const s of states) {
-          if (!Array.isArray(s) || s.length < 11) continue;
-          const icao24 = (s[0] || '').trim().toLowerCase();
-          const callsign = (s[1] || '').trim().toUpperCase().replace(/\s+/g, '');
-          const lon = s[5];
-          const lat = s[6];
-          if (!icao24 || lat == null || lon == null) continue;
-
-          const item = {
-            icao24,
-            callsign: callsign || icao24.toUpperCase(),
-            lat: Number(lat),
-            lon: Number(lon),
-            altitudeM: s[7] != null ? Number(s[7]) : null,
-            onGround: Boolean(s[8]),
-            velocityMs: s[9] != null ? Number(s[9]) : null,
-            heading: s[10] != null ? Number(s[10]) : 0,
-            lastSeenUnix: s[3] ? Number(s[3]) : nowSec,
-          };
-
-          if (locked && icao24 === locked) {
-            match = item;
-          } else if (!locked && !match && (termSet.has(callsign) || lowerTermSet.has(icao24))) {
-            match = item;
-          }
-
-          if (pfx && callsign.startsWith(pfx)) {
-            cands.push(item);
-          }
-        }
-
-        return { match, candidates: cands };
-      } catch (e) {
-        clearTimeout(t);
-        throw e;
+        const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } finally {
+        clearTimeout(timer);
       }
     }
 
-    async function queryAdsbLol(terms, prefix, lockedIcao24, nowSec) {
-      const termSet = new Set(terms.map((x) => x.toUpperCase()));
-      const lowerTermSet = new Set(terms.map((x) => x.toLowerCase()));
-      const locked = (lockedIcao24 || '').toLowerCase();
-      const pfx = (prefix || '').toUpperCase();
-
-      let match = null;
-      const candMap = new Map();
-
-      const addAircraft = (acList) => {
-        if (!Array.isArray(acList)) return;
-        for (const ac of acList) {
-          const icao24 = (ac.hex || '').trim().toLowerCase();
-          const callsign = (ac.flight || '').trim().toUpperCase().replace(/\s+/g, '');
-          if (!icao24 || ac.lat == null || ac.lon == null) continue;
-
-          const altFt = typeof ac.alt_baro === 'number' ? ac.alt_baro : null;
-          const velKt = ac.gs != null ? Number(ac.gs) : null;
-          const onGround = ac.alt_baro === 'ground' || (altFt != null && altFt < 50 && (velKt || 0) < 40);
-
-          const item = {
-            icao24,
-            callsign: callsign || icao24.toUpperCase(),
-            lat: Number(ac.lat),
-            lon: Number(ac.lon),
-            altitudeM: altFt != null ? altFt * 0.3048 : null,
-            onGround: Boolean(onGround),
-            velocityMs: velKt != null ? velKt * 0.514444 : null,
-            heading: ac.track != null ? Number(ac.track) : 0,
-            lastSeenUnix: nowSec,
-          };
-
-          if (locked && icao24 === locked) {
-            match = item;
-          } else if (!locked && !match && (termSet.has(callsign) || lowerTermSet.has(icao24))) {
-            match = item;
-          }
-
-          if (pfx && callsign.startsWith(pfx)) {
-            candMap.set(icao24, item);
-          }
-        }
-      };
-
-      for (const term of terms.slice(0, 4)) {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 7000);
-        try {
-          const res = await fetch(`https://api.adsb.lol/v2/callsign/${encodeURIComponent(term)}`, { signal: ctrl.signal });
-          clearTimeout(t);
-          if (res.ok) {
-            const json = await res.json();
-            addAircraft(json.ac);
-          }
-        } catch (e) {
-          clearTimeout(t);
-        }
-      }
-
-      if (locked) {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 7000);
-        try {
-          const res = await fetch(`https://api.adsb.lol/v2/hex/${encodeURIComponent(locked)}`, { signal: ctrl.signal });
-          clearTimeout(t);
-          if (res.ok) {
-            const json = await res.json();
-            addAircraft(json.ac);
-          }
-        } catch (e) {
-          clearTimeout(t);
-        }
-      }
-
-      const targetAirport = getActiveLegDestination();
-      if (pfx && targetAirport.lat != null && targetAirport.lon != null) {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 7500);
-        try {
-          const res = await fetch(
-            `https://api.adsb.lol/v2/lat/${targetAirport.lat}/lon/${targetAirport.lon}/dist/250`,
-            { signal: ctrl.signal }
-          );
-          clearTimeout(t);
-          if (res.ok) {
-            const json = await res.json();
-            addAircraft(json.ac);
-          }
-        } catch (e) {
-          clearTimeout(t);
-        }
-      }
-
-      return { match, candidates: Array.from(candMap.values()) };
-    }
-
-    function queryDemo(nowSec) {
-      const fromAp =
-        state.hasLayover && state.activeLeg === 2
-          ? state.layover
-          : state.origin;
-      const toAp = getActiveLegDestination();
-
-      const startLat = fromAp.lat != null ? fromAp.lat : 52.4611;
-      const startLon = fromAp.lon != null ? fromAp.lon : 9.6851;
-      const endLat = toAp.lat != null ? toAp.lat : 45.7256;
-      const endLon = toAp.lon != null ? toAp.lon : 5.0811;
-
-      state.demoStep = Math.min(1, state.demoStep + 0.08);
-      const t = state.demoStep;
-      const lat = startLat + (endLat - startLat) * t;
-      const lon = startLon + (endLon - startLon) * t;
-
-      const dLon = ((endLon - lon) * Math.PI) / 180;
-      const p1 = (lat * Math.PI) / 180;
-      const p2 = (endLat * Math.PI) / 180;
-      const heading = ((Math.atan2(Math.sin(dLon) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dLon)) * 180) / Math.PI + 360) % 360;
-
-      const isLeg2 = state.hasLayover && state.activeLeg === 2;
-      const callsign = isLeg2 ? (state.secondAliasInput || state.secondFlightInput || 'OCN7DS') : (state.aliasInput || state.flightInput || 'LHX2093');
-      const icao24 = isLeg2 ? '3c64b2' : '3c58a9';
-      const landed = t >= 0.99;
-
-      const flight = {
+    function normalizeAdsbLolAircraft(ac) {
+      const lat = ac.lat;
+      const lon = ac.lon;
+      if (typeof lat !== "number" || typeof lon !== "number") return null;
+      const callsign = (ac.flight || "").trim().toUpperCase().replace(/\s+/g, "");
+      const icao24 = (ac.hex || "").trim().toLowerCase();
+      const altFt = typeof ac.alt_baro === "number" ? ac.alt_baro : null;
+      const altM = altFt != null ? altFt * 0.3048 : null;
+      const speedKt = typeof ac.gs === "number" ? ac.gs : null;
+      const velocityMs = speedKt != null ? speedKt * 0.514444 : null;
+      const onGround = ac.alt_baro === "ground" || (altFt != null && altFt < 100 && (speedKt == null || speedKt < 45));
+      return {
         icao24,
         callsign,
         lat,
         lon,
-        altitudeM: landed ? 0 : 9800,
-        onGround: landed,
-        velocityMs: landed ? 5 : 222,
-        heading,
-        lastSeenUnix: nowSec,
+        altM,
+        velocityMs,
+        heading: typeof ac.track === "number" ? ac.track : 0,
+        onGround,
+        seenTs: Math.floor(Date.now() / 1000)
       };
-
-      return { match: flight, candidates: [flight] };
     }
 
-    async function fetchFlightState() {
-      if (state.isFetching) return;
-      state.isFetching = true;
+    function normalizeOpenSkyState(s) {
+      const lon = s[5];
+      const lat = s[6];
+      if (typeof lat !== "number" || typeof lon !== "number") return null;
+      return {
+        icao24: (s[0] || "").trim().toLowerCase(),
+        callsign: (s[1] || "").trim().toUpperCase().replace(/\s+/g, ""),
+        lat,
+        lon,
+        altM: typeof s[7] === "number" ? s[7] : null,
+        velocityMs: typeof s[9] === "number" ? s[9] : null,
+        heading: typeof s[10] === "number" ? s[10] : 0,
+        onGround: Boolean(s[8]),
+        seenTs: typeof s[3] === "number" ? s[3] : Math.floor(Date.now() / 1000)
+      };
+    }
 
-      const nowSec = Math.floor(Date.now() / 1000);
-      state.lastUpdateUnix = nowSec;
-      state.statusNote = '';
+    async function queryLiveSources(exactSet, prefix) {
+      const errors = [];
 
-      const activeFlight = getActiveFlightQuery();
-      const activeAlias = getActiveAliasQuery();
-      const terms = getSearchTerms(activeFlight, activeAlias);
-      const prefix = getIcaoPrefix(activeFlight, activeAlias);
-      const targetAirport = getActiveLegDestination();
-
+      // 1. Source principale : adsb.lol
       try {
-        let result = null;
-        if (state.demoActive) {
-          result = queryDemo(nowSec);
-        } else {
-          try {
-            result = await queryOpenSky(terms, prefix, state.lockedIcao24, nowSec);
-            if (!result.match) {
-              const fallback = await queryAdsbLol(terms, prefix, state.lockedIcao24, nowSec);
-              if (fallback.match) result.match = fallback.match;
-              const merged = new Map();
-              result.candidates.forEach((c) => merged.set(c.icao24, c));
-              fallback.candidates.forEach((c) => {
-                if (!merged.has(c.icao24)) merged.set(c.icao24, c);
-              });
-              result.candidates = Array.from(merged.values());
-            }
-          } catch (e) {
-            result = await queryAdsbLol(terms, prefix, state.lockedIcao24, nowSec);
-          }
+        let rawList = [];
+        const targetCallsign = [...exactSet].find((t) => /^[A-Z0-9]{3,8}$/.test(t));
+        if (targetCallsign) {
+          const data = await fetchJsonWithTimeout(`https://api.adsb.lol/v2/callsign/${encodeURIComponent(targetCallsign)}`);
+          if (Array.isArray(data.ac)) rawList = data.ac;
         }
-
-        const enrichedCands = (result.candidates || []).map((c) => ({
-          ...c,
-          distKm:
-            targetAirport.lat != null && targetAirport.lon != null
-              ? distanceKm(c.lat, c.lon, targetAirport.lat, targetAirport.lon)
-              : null,
-        }));
-
-        enrichedCands.sort((a, b) => {
-          if (a.icao24 === state.lockedIcao24) return -1;
-          if (b.icao24 === state.lockedIcao24) return 1;
-          return (a.distKm ?? 999999) - (b.distKm ?? 999999);
-        });
-
-        state.candidates = enrichedCands.slice(0, 10);
-
-        if (result.match) {
-          const f = result.match;
-          let distKm = null;
-          let remainingSec = null;
-
-          if (targetAirport.lat != null && targetAirport.lon != null) {
-            distKm = distanceKm(f.lat, f.lon, targetAirport.lat, targetAirport.lon);
-            if (f.onGround) {
-              remainingSec = 0;
-            } else if (f.velocityMs && f.velocityMs > 25) {
-              remainingSec = Math.round((distKm * 1000) / f.velocityMs);
-            }
-          }
-
-          if (!f.onGround && state.actualDepartureUnix === null) {
-            state.actualDepartureUnix = f.lastSeenUnix || nowSec;
-          }
-
-          // Arrivée à l'escale
-          if (
-            state.hasLayover &&
-            state.activeLeg === 1 &&
-            f.onGround &&
-            distKm != null &&
-            distKm <= 15 &&
-            state.layoverArrivalUnix === null
-          ) {
-            state.layoverArrivalUnix = f.lastSeenUnix || nowSec;
-            remainingSec = 0;
-            if (state.secondFlightInput || state.secondAliasInput) {
-              state.activeLeg = 2;
-              state.lockedIcao24 = null;
-              state.demoStep = 0.25;
-              boundsFittedOnce = false;
-            }
-          }
-
-          // Arrivée finale
-          const finalDistKm =
-            state.dest.lat != null && state.dest.lon != null
-              ? distanceKm(f.lat, f.lon, state.dest.lat, state.dest.lon)
-              : distKm;
-
-          if (
-            (!state.hasLayover || state.activeLeg === 2) &&
-            f.onGround &&
-            finalDistKm != null &&
-            finalDistKm <= 15 &&
-            state.finalArrivalUnix === null
-          ) {
-            state.finalArrivalUnix = f.lastSeenUnix || nowSec;
-            remainingSec = 0;
-          }
-
-          const pt = [f.lat, f.lon];
-          const lastPt = state.trail.length > 0 ? state.trail[state.trail.length - 1] : null;
-          if (!lastPt || lastPt[0] !== pt[0] || lastPt[1] !== pt[1]) {
-            state.trail.push(pt);
-            if (state.trail.length > 500) state.trail = state.trail.slice(-500);
-          }
-
-          state.currentFlight = {
-            ...f,
-            distKm,
-            remainingSec,
-          };
-        } else {
-          state.currentFlight = null;
-          state.statusNote = state.demoActive ? 'Simulation' : 'En attente de signal';
+        if (rawList.length === 0 && prefix) {
+          const data = await fetchJsonWithTimeout(`https://api.adsb.lol/v2/callsign/${encodeURIComponent(prefix)}`);
+          if (Array.isArray(data.ac)) rawList = data.ac;
         }
-      } catch (e) {
-        state.currentFlight = null;
-        state.statusNote = 'Mise à jour indisponible';
-      } finally {
-        state.isFetching = false;
-        renderUI();
+        const items = rawList.map(normalizeAdsbLolAircraft).filter(Boolean);
+        if (items.length > 0) {
+          return { items, source: "adsb.lol" };
+        }
+      } catch (err) {
+        errors.push(`adsb.lol: ${err.message}`);
+      }
+
+      // 2. Repli : OpenSky Network (avec proxy optionnel si configuré)
+      try {
+        const baseUrl = "https://opensky-network.org/api/states/all";
+        const url = OPENSKY_CORS_PROXY ? `${OPENSKY_CORS_PROXY}${encodeURIComponent(baseUrl)}` : baseUrl;
+        const data = await fetchJsonWithTimeout(url, 8000);
+        const states = Array.isArray(data.states) ? data.states : [];
+        const items = states
+          .map(normalizeOpenSkyState)
+          .filter((item) => {
+            if (!item) return false;
+            if (state.lockedIcao24 && item.icao24 === state.lockedIcao24) return true;
+            if (exactSet.has(item.callsign) || exactSet.has(item.icao24.toUpperCase())) return true;
+            if (prefix && item.callsign.startsWith(prefix)) return true;
+            return false;
+          });
+        return { items, source: "OpenSky" };
+      } catch (err) {
+        errors.push(`OpenSky: ${err.message}`);
+      }
+
+      throw new Error(errors.join(" · ") || "Aucune source disponible");
+    }
+
+    function runDemoTick() {
+      const dep = getAirportConfig("depAirportInput", "depCoordsInput") || AIRPORTS.HAJ;
+      const layover = getAirportConfig("layoverAirportInput", "layoverCoordsInput") || AIRPORTS.MUC;
+      const finalArr = getAirportConfig("arrAirportInput", "arrCoordsInput") || AIRPORTS.LYS;
+      const now = Math.floor(Date.now() / 1000);
+
+      const leg1Steps = 8;
+      const leg2Steps = 8;
+      const totalSteps = leg1Steps + leg2Steps;
+      const step = state.demoStep % (totalSteps + 1);
+      state.demoStep += 1;
+
+      if (step <= leg1Steps) {
+        state.activeLeg = 1;
+        const t = step / leg1Steps;
+        const lat = dep.lat + (layover.lat - dep.lat) * t;
+        const lon = dep.lon + (layover.lon - dep.lon) * t;
+        const onGround = step === 0 || step === leg1Steps;
+        if (step >= 1 && !state.leg1ActualDep) state.leg1ActualDep = now - step * 450;
+        if (step === leg1Steps && !state.leg1ActualArr) state.leg1ActualArr = now;
+        return {
+          source: "Démo",
+          aircraft: {
+            icao24: "3c6482",
+            callsign: "LHX2093",
+            lat,
+            lon,
+            altM: onGround ? 0 : (step < leg1Steps - 1 ? 9400 : 2800),
+            velocityMs: onGround ? 0 : 225,
+            heading: 150,
+            onGround,
+            seenTs: now
+          },
+          candidates: [
+            { icao24: "3c6482", callsign: "LHX2093", altFt: onGround ? 0 : 30800, speedKt: onGround ? 0 : 437 }
+          ]
+        };
+      } else {
+        state.activeLeg = 2;
+        const t2 = (step - leg1Steps) / leg2Steps;
+        const lat = layover.lat + (finalArr.lat - layover.lat) * t2;
+        const lon = layover.lon + (finalArr.lon - layover.lon) * t2;
+        const onGround = step === totalSteps;
+        if (!state.leg2ActualDep) state.leg2ActualDep = now - 600;
+        if (onGround && !state.leg2ActualArr) state.leg2ActualArr = now;
+        return {
+          source: "Démo",
+          aircraft: {
+            icao24: "4b1904",
+            callsign: "OCN7DS",
+            lat,
+            lon,
+            altM: onGround ? 0 : 8800,
+            velocityMs: onGround ? 0 : 215,
+            heading: 225,
+            onGround,
+            seenTs: now
+          },
+          candidates: [
+            { icao24: "4b1904", callsign: "OCN7DS", altFt: onGround ? 0 : 28900, speedKt: onGround ? 0 : 418 }
+          ]
+        };
       }
     }
 
-    /**
-     * ============================================================================
-     * RENDU INTERFACE
-     * ============================================================================
-     */
-    function renderCandidates() {
-      const bar = document.getElementById('candidatesBar');
-      const label = document.getElementById('candidatesLabel');
-      const box = document.getElementById('candidatesButtons');
-      const unlockBtn = document.getElementById('unlockBtn');
-      if (!bar || !label || !box || !unlockBtn) return;
+    function processAircraftUpdate(ac, now) {
+      state.aircraft = ac;
+      const pt = [ac.lat, ac.lon];
+      const lastPt = state.trail[state.trail.length - 1];
+      if (!lastPt || lastPt[0] !== pt[0] || lastPt[1] !== pt[1]) {
+        state.trail.push(pt);
+        if (state.trail.length > 400) state.trail.shift();
+      }
 
-      const showBar = state.candidates.length > 1 || Boolean(state.lockedIcao24);
-      if (!showBar) {
-        bar.classList.add('hidden');
+      const layover = getAirportConfig("layoverAirportInput", "layoverCoordsInput");
+      const finalArr = getAirportConfig("arrAirportInput", "arrCoordsInput");
+
+      if (state.activeLeg === 1) {
+        if (!ac.onGround && !state.leg1ActualDep) {
+          state.leg1ActualDep = now;
+        }
+        if (layover && ac.onGround && state.leg1ActualDep && !state.leg1ActualArr) {
+          const dLayover = distanceKm(ac.lat, ac.lon, layover.lat, layover.lon);
+          if (dLayover <= 20) {
+            state.leg1ActualArr = now;
+            if (finalArr) {
+              state.activeLeg = 2;
+              syncLegButtons();
+            }
+          }
+        }
+      } else {
+        if (!ac.onGround && !state.leg2ActualDep) {
+          state.leg2ActualDep = now;
+        }
+        if (finalArr && ac.onGround && !state.leg2ActualArr) {
+          const dFinal = distanceKm(ac.lat, ac.lon, finalArr.lat, finalArr.lon);
+          if (dFinal <= 20) {
+            state.leg2ActualArr = now;
+          }
+        }
+      }
+    }
+
+    async function refreshNow() {
+      const now = Math.floor(Date.now() / 1000);
+      state.lastPollTs = now;
+
+      if (state.demo) {
+        const demoRes = runDemoTick();
+        state.lastSource = demoRes.source;
+        state.lastError = null;
+        state.candidates = demoRes.candidates;
+        processAircraftUpdate(demoRes.aircraft, now);
+        render();
         return;
       }
 
-      bar.classList.remove('hidden');
-      const pfx = getIcaoPrefix(getActiveFlightQuery(), getActiveAliasQuery());
-      label.textContent = pfx ? `Avions (${pfx}) :` : 'Avions :';
-      unlockBtn.classList.toggle('hidden', !state.lockedIcao24);
+      const { exactSet, prefix } = getTargetTokens();
+      try {
+        const { items, source } = await queryLiveSources(exactSet, prefix);
+        state.lastSource = source;
+        state.lastError = null;
 
-      box.innerHTML = state.candidates
-        .map((c) => {
-          const active = state.lockedIcao24 && c.icao24 === state.lockedIcao24;
-          const cls = active
-            ? 'border-slate-900 bg-slate-900 text-white'
-            : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100';
-          const distTxt = c.distKm != null ? ` · ${Math.round(c.distKm)} km` : '';
-          return `
-            <button
-              type="button"
-              onclick="selectCandidate('${c.icao24}')"
-              class="rounded-md border ${cls} px-2.5 py-1 text-xs font-medium transition"
-            >
-              ${c.callsign} (${c.icao24.toUpperCase()})${distTxt}
-            </button>
-          `;
-        })
-        .join('');
-    }
+        state.candidates = items.slice(0, 12).map((it) => ({
+          icao24: it.icao24,
+          callsign: it.callsign,
+          altFt: it.altM != null ? Math.round(it.altM * 3.28084) : null,
+          speedKt: it.velocityMs != null ? Math.round(it.velocityMs * 1.94384) : null
+        }));
 
-    function renderCards() {
-      const f = state.currentFlight;
-      const remSec = f ? f.remainingSec : null;
-      const estClock = estimateClockFromSeconds(remSec);
-      const targetAirport = getActiveLegDestination();
-
-      document.getElementById('lblCard1').textContent = `Départ (${state.origin.code})`;
-      document.getElementById('valCard1').textContent = state.estDeparture || '—';
-      document.getElementById('subCard1').textContent = `Réel : ${formatTime(state.actualDepartureUnix)}`;
-
-      document.getElementById('lblCard2').textContent = `Durée restante (${targetAirport.code})`;
-      document.getElementById('valCard2').textContent = formatRemaining(remSec);
-      document.getElementById('subCard2').textContent =
-        f && f.distKm != null ? `${Math.round(f.distKm)} km restants` : `Vers ${targetAirport.code}`;
-
-      const cardLayover = document.getElementById('cardLayover');
-      const cardFinal = document.getElementById('cardFinal');
-
-      if (state.hasLayover) {
-        cardLayover.classList.remove('hidden');
-        cardFinal.classList.remove('sm:col-span-2');
-        cardFinal.classList.add('col-span-2', 'sm:col-span-1');
-
-        document.getElementById('lblCardLayover').textContent = `Escale (${state.layover.code})`;
-        if (state.layoverArrivalUnix) {
-          document.getElementById('valCardLayover').textContent = formatTime(state.layoverArrivalUnix);
-          document.getElementById('subCardLayover').textContent = 'Arrivée réelle';
-        } else if (state.activeLeg === 1 && estClock) {
-          document.getElementById('valCardLayover').textContent = estClock;
-          document.getElementById('subCardLayover').textContent = 'Arrivée estimée';
-        } else {
-          document.getElementById('valCardLayover').textContent = '—';
-          document.getElementById('subCardLayover').textContent = state.activeLeg === 2 ? 'Franchie' : 'En attente';
+        let chosen = null;
+        if (state.lockedIcao24) {
+          chosen = items.find((it) => it.icao24 === state.lockedIcao24) || null;
         }
-      } else {
-        cardLayover.classList.add('hidden');
-        cardFinal.classList.remove('col-span-2', 'sm:col-span-1');
-        cardFinal.classList.add('col-span-2', 'sm:col-span-2');
+        if (!chosen) {
+          chosen = items.find((it) => exactSet.has(it.callsign) || exactSet.has(it.icao24.toUpperCase())) || null;
+        }
+        if (!chosen && items.length === 1) {
+          chosen = items[0];
+        }
+
+        if (chosen) {
+          processAircraftUpdate(chosen, now);
+        }
+      } catch (err) {
+        // Conserve la dernière position valide en cas d'erreur réseau ou CORS
+        state.lastError = err.message;
       }
 
-      document.getElementById('lblCardFinal').textContent = `Arrivée finale (${state.dest.code})`;
-      if (state.finalArrivalUnix) {
-        document.getElementById('valCardFinal').textContent = formatTime(state.finalArrivalUnix);
-        document.getElementById('subCardFinal').textContent = 'Arrivée réelle';
-      } else if ((!state.hasLayover || state.activeLeg === 2) && estClock) {
-        document.getElementById('valCardFinal').textContent = estClock;
-        document.getElementById('subCardFinal').textContent = 'Arrivée estimée';
-      } else {
-        document.getElementById('valCardFinal').textContent = '—';
-        document.getElementById('subCardFinal').textContent = 'Destination finale';
-      }
-
-      const switchBtn = document.getElementById('switchLegBtn');
-      if (switchBtn) {
-        switchBtn.textContent =
-          state.activeLeg === 1
-            ? `Tronçon 1 (${state.layover.code}) → Tronçon 2`
-            : `Tronçon 2 (${state.dest.code}) → Tronçon 1`;
-      }
+      render();
     }
 
-    function renderUI() {
-      renderCards();
-
-      const f = state.currentFlight;
-      const altTxt =
-        f && f.altitudeM != null ? `${Math.round(f.altitudeM * 3.28084).toLocaleString('fr-FR')} ft` : '—';
-      const spdTxt =
-        f && f.velocityMs != null ? `${Math.round(f.velocityMs * 1.94384)} kt` : '—';
-
-      const routeStr = state.hasLayover
-        ? `${state.origin.code} → ${state.layover.code} → ${state.dest.code}`
-        : `${state.origin.code} → ${state.dest.code}`;
-      const noteTxt = !f && state.statusNote ? ` · ${state.statusNote}` : '';
-      const demoTxt = state.demoActive ? ' · Démo' : '';
-
-      document.getElementById('telemetrySummary').textContent =
-        `Trajet : ${routeStr} · Altitude : ${altTxt} · Vitesse : ${spdTxt}${demoTxt}${noteTxt}`;
-
-      document.getElementById('updateSummary').textContent = state.lastUpdateUnix
-        ? `Dernière mise à jour : ${new Date(state.lastUpdateUnix * 1000).toLocaleTimeString('fr-FR')}`
-        : 'Dernière mise à jour : —';
-
-      renderCandidates();
-      updateMapAirportsAndRoute(true);
-      if (f) {
-        updateMapFlight(f);
-      } else if (trailLine) {
-        trailLine.setLatLngs(state.trail);
-      }
-    }
-
-    /**
-     * ============================================================================
-     * CONTRÔLES UTILISATEUR & BOUCLE AUTO
-     * ============================================================================
-     */
-    function applyLayoverLayout(enabled) {
-      state.hasLayover = enabled;
-      const layCol = document.getElementById('layoverAirportCol');
-      const destCol = document.getElementById('destCol');
-      const secondExtra = document.getElementById('secondLegExtra');
-      const addBtn = document.getElementById('addLayoverBtn');
-
-      if (enabled) {
-        layCol.classList.remove('hidden');
-        destCol.classList.remove('sm:col-span-2');
-        destCol.classList.add('sm:col-span-1');
-        secondExtra.classList.remove('hidden');
-        addBtn.classList.add('bg-amber-50', 'border-amber-300', 'text-amber-900');
-      } else {
-        layCol.classList.add('hidden');
-        destCol.classList.remove('sm:col-span-1');
-        destCol.classList.add('sm:col-span-2');
-        secondExtra.classList.add('hidden');
-        addBtn.classList.remove('bg-amber-50', 'border-amber-300', 'text-amber-900');
-      }
-    }
-
-    function toggleLayover() {
-      const next = !state.hasLayover;
-      applyLayoverLayout(next);
-      state.activeLeg = 1;
-      state.layoverArrivalUnix = null;
-      boundsFittedOnce = false;
-      syncInputsToState();
-      renderUI();
-    }
-
-    function removeLayover() {
-      applyLayoverLayout(false);
-      state.activeLeg = 1;
-      state.layoverArrivalUnix = null;
-      boundsFittedOnce = false;
-      renderUI();
-    }
-
-    function toggleActiveLeg() {
-      if (!state.hasLayover) return;
-      state.activeLeg = state.activeLeg === 1 ? 2 : 1;
-      state.lockedIcao24 = null;
-      state.demoStep = 0.35;
-      boundsFittedOnce = false;
-      fetchFlightState();
-    }
-
-    function syncInputsToState() {
-      state.originRaw = (document.getElementById('originInput').value || 'HAJ').trim().toUpperCase();
-      state.origin = parseAirportInput(state.originRaw, 'HAJ');
-
-      state.layoverRaw = (document.getElementById('layoverAirportInput').value || 'MUC').trim().toUpperCase();
-      state.layover = parseAirportInput(state.layoverRaw, 'MUC');
-
-      state.destRaw = (document.getElementById('destInput').value || 'LYS').trim().toUpperCase();
-      state.dest = parseAirportInput(state.destRaw, 'LYS');
-
-      state.flightInput = (document.getElementById('flightInput').value || '').trim().toUpperCase();
-      state.aliasInput = (document.getElementById('aliasInput').value || '').trim().toUpperCase();
-      state.secondFlightInput = (document.getElementById('secondFlightInput').value || '').trim().toUpperCase();
-      state.secondAliasInput = (document.getElementById('secondAliasInput').value || '').trim().toUpperCase();
-      state.estDeparture = (document.getElementById('estDepInput').value || '').trim();
-    }
-
-    function startTracking() {
-      syncInputsToState();
-      state.activeLeg = 1;
-      state.lockedIcao24 = null;
-      state.actualDepartureUnix = null;
-      state.layoverArrivalUnix = null;
-      state.finalArrivalUnix = null;
-      state.currentFlight = null;
-      state.trail = [];
-      state.demoStep = 0.35;
-      boundsFittedOnce = false;
-
-      if (planeMarker && map) {
-        map.removeLayer(planeMarker);
-        planeMarker = null;
-      }
-
-      fetchFlightState();
-    }
-
-    function refreshNow() {
-      syncInputsToState();
-      fetchFlightState();
-    }
-
-    function toggleDemo() {
-      state.demoActive = !state.demoActive;
-      const btn = document.getElementById('demoBtn');
-      if (btn) {
-        btn.classList.toggle('bg-slate-900', state.demoActive);
-        btn.classList.toggle('text-white', state.demoActive);
-        btn.classList.toggle('border-slate-900', state.demoActive);
-      }
-      state.demoStep = 0.35;
-      boundsFittedOnce = false;
-      fetchFlightState();
-    }
-
-    function selectCandidate(icao24) {
-      state.lockedIcao24 = state.lockedIcao24 === icao24 ? null : icao24;
-      state.trail = [];
-      boundsFittedOnce = false;
-      fetchFlightState();
+    function lockCandidate(icao24) {
+      state.lockedIcao24 = icao24;
+      render();
+      refreshNow();
     }
 
     function unlockAircraft() {
       state.lockedIcao24 = null;
-      fetchFlightState();
+      render();
+      refreshNow();
+    }
+
+    function selectLeg(legNum) {
+      state.activeLeg = legNum;
+      syncLegButtons();
+      updateMapAirports();
+      render();
+    }
+
+    function syncLegButtons() {
+      document.getElementById("leg1Btn").classList.toggle("selected", state.activeLeg === 1);
+      document.getElementById("leg2Btn").classList.toggle("selected", state.activeLeg === 2);
     }
 
     function toggleAuto() {
-      state.autoRefresh = Boolean(document.getElementById('autoCheckbox').checked);
-      scheduleTimer();
+      state.auto = document.getElementById("autoCheckbox").checked;
+      render();
     }
 
-    function scheduleTimer() {
-      if (state.pollTimer) {
-        clearInterval(state.pollTimer);
-        state.pollTimer = null;
+    function toggleDemo() {
+      state.demo = !state.demo;
+      state.demoStep = 0;
+      state.trail = [];
+      state.leg1ActualDep = null;
+      state.leg1ActualArr = null;
+      state.leg2ActualDep = null;
+      state.leg2ActualArr = null;
+      document.getElementById("demoBtn").classList.toggle("active-toggle", state.demo);
+      refreshNow();
+    }
+
+    function updateMapAirports() {
+      airportLayer.clearLayers();
+      const dep = getAirportConfig("depAirportInput", "depCoordsInput");
+      const layover = getAirportConfig("layoverAirportInput", "layoverCoordsInput");
+      const finalArr = getAirportConfig("arrAirportInput", "arrCoordsInput");
+
+      const points = [];
+      if (dep) {
+        points.push([dep.lat, dep.lon]);
+        L.circleMarker([dep.lat, dep.lon], { radius: 6, color: "#0284c7", fillColor: "#0284c7", fillOpacity: 0.9 })
+          .bindTooltip(`Départ : ${dep.code || dep.name}`, { permanent: true, direction: "top", className: "airport-label" })
+          .addTo(airportLayer);
       }
-      if (state.autoRefresh) {
-        state.pollTimer = setInterval(() => {
-          if (!state.isFetching && state.autoRefresh) {
-            fetchFlightState();
-          }
-        }, POLL_INTERVAL_MS);
+      if (layover) {
+        points.push([layover.lat, layover.lon]);
+        L.circleMarker([layover.lat, layover.lon], { radius: 6, color: "#d97706", fillColor: "#d97706", fillOpacity: 0.9 })
+          .bindTooltip(`Escale : ${layover.code || layover.name}`, { permanent: true, direction: "top", className: "airport-label" })
+          .addTo(airportLayer);
+      }
+      if (finalArr) {
+        points.push([finalArr.lat, finalArr.lon]);
+        L.circleMarker([finalArr.lat, finalArr.lon], { radius: 7, color: "#15803d", fillColor: "#15803d", fillOpacity: 0.9 })
+          .bindTooltip(`Arrivée : ${finalArr.code || finalArr.name}`, { permanent: true, direction: "top", className: "airport-label" })
+          .addTo(airportLayer);
+      }
+
+      if (dep && layover && finalArr) {
+        routeLine1.setLatLngs([[dep.lat, dep.lon], [layover.lat, layover.lon]]);
+        routeLine2.setLatLngs([[layover.lat, layover.lon], [finalArr.lat, finalArr.lon]]);
+      } else if (dep && finalArr) {
+        routeLine1.setLatLngs([[dep.lat, dep.lon], [finalArr.lat, finalArr.lon]]);
+        routeLine2.setLatLngs([]);
+      } else {
+        routeLine1.setLatLngs([]);
+        routeLine2.setLatLngs([]);
+      }
+
+      if (points.length >= 2 && !state.aircraft) {
+        map.fitBounds(points, { padding: [36, 36], maxZoom: 7 });
       }
     }
 
-    window.addEventListener('DOMContentLoaded', () => {
-      initMap();
-      renderUI();
-      scheduleTimer();
-      fetchFlightState();
-    });
+    function renderCandidates() {
+      const bar = document.getElementById("candidatesBar");
+      const list = document.getElementById("candidatesList");
+      const unlockBtn = document.getElementById("unlockBtn");
+      const label = document.getElementById("candidatesLabel");
+
+      unlockBtn.style.display = state.lockedIcao24 ? "inline-block" : "none";
+
+      if (state.candidates.length <= 1 && !state.lockedIcao24) {
+        bar.style.display = "none";
+        return;
+      }
+
+      bar.style.display = "flex";
+      label.textContent = state.lockedIcao24
+        ? `Verrouillé sur ${state.lockedIcao24} :`
+        : "Plusieurs appareils trouvés (cliquer pour verrouiller) :";
+
+      list.innerHTML = "";
+      state.candidates.forEach((c) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        if (state.lockedIcao24 && state.lockedIcao24 === c.icao24) {
+          btn.classList.add("locked");
+        }
+        const altStr = c.altFt != null ? `${c.altFt} ft` : "sol/?";
+        const spdStr = c.speedKt != null ? `${c.speedKt} kt` : "";
+        btn.textContent = `${c.callsign || c.icao24} (${c.icao24}) · ${altStr} ${spdStr}`;
+        btn.onclick = () => lockCandidate(c.icao24);
+        list.appendChild(btn);
+      });
+    }
+
+    function render() {
+      const now = Math.floor(Date.now() / 1000);
+      const layover = getAirportConfig("layoverAirportInput", "layoverCoordsInput");
+      const finalArr = getAirportConfig("arrAirportInput", "arrCoordsInput");
+
+      const schedDep = state.activeLeg === 2
+        ? document.getElementById("dep2TimeInput").value
+        : document.getElementById("depTimeInput").value;
+      const delayMin = state.activeLeg === 1 ? document.getElementById("delayInput").value : 0;
+      const actDep = state.activeLeg === 2 ? state.leg2ActualDep : state.leg1ActualDep;
+
+      const estDepInfo = computeEstimatedDeparture(schedDep, delayMin, actDep, now);
+      document.getElementById("cardEstDep").textContent = formatTime(estDepInfo.ts);
+      document.getElementById("cardEstDepSub").textContent = estDepInfo.sub;
+
+      document.getElementById("cardActDep").textContent = formatTime(actDep);
+      document.getElementById("cardActDepSub").textContent = actDep
+        ? `Tronçon ${state.activeLeg}`
+        : "En attente du décollage";
+
+      // Durée restante vers la destination du tronçon actif
+      const activeDest = state.activeLeg === 1 && layover ? layover : finalArr;
+      let remText = "—";
+      let remSub = activeDest ? `Vers ${activeDest.code || activeDest.name}` : "Destination non définie";
+
+      if (state.aircraft && activeDest) {
+        const distKm = distanceKm(state.aircraft.lat, state.aircraft.lon, activeDest.lat, activeDest.lon);
+        const speedMs = state.aircraft.velocityMs;
+        if (state.aircraft.onGround && distKm <= 20) {
+          remText = "Arrivé";
+          remSub = `${activeDest.code || activeDest.name} (${distKm.toFixed(0)} km)`;
+        } else if (speedMs && speedMs > 25) {
+          const remSec = (distKm * 1000) / speedMs;
+          remText = formatDuration(remSec);
+          const etaStr = formatTime(now + remSec);
+          remSub = `${Math.round(distKm)} km · Arrivée est. ${etaStr}`;
+        } else {
+          remSub = `${Math.round(distKm)} km restants`;
+        }
+      }
+      document.getElementById("cardRem").textContent = remText;
+      document.getElementById("cardRemSub").textContent = remSub;
+
+      // Arrivée escale
+      if (layover) {
+        document.getElementById("cardLayoverArr").textContent = formatTime(state.leg1ActualArr);
+        document.getElementById("cardLayoverArrSub").textContent = state.leg1ActualArr
+          ? `Posé à ${layover.code || layover.name}`
+          : `Escale : ${layover.code || layover.name}`;
+      } else {
+        document.getElementById("cardLayoverArr").textContent = "Sans escale";
+        document.getElementById("cardLayoverArrSub").textContent = "Vol direct";
+      }
+
+      // Arrivée finale
+      document.getElementById("cardFinalArr").textContent = formatTime(state.leg2ActualArr || (!layover ? state.leg1ActualArr : null));
+      document.getElementById("cardFinalArrSub").textContent = finalArr
+        ? `Destination : ${finalArr.code || finalArr.name}`
+        : "Destination non définie";
+
+      // Carte & marqueur avion
+      if (state.aircraft) {
+        const pos = [state.aircraft.lat, state.aircraft.lon];
+        if (!planeMarker) {
+          planeMarker = L.circleMarker(pos, {
+            radius: 8,
+            color: "#ffffff",
+            weight: 2,
+            fillColor: "#ef4444",
+            fillOpacity: 1
+          }).addTo(map);
+        } else {
+          planeMarker.setLatLng(pos);
+        }
+        trailLine.setLatLngs(state.trail);
+        map.panTo(pos, { animate: true, duration: 0.4 });
+
+        const altFt = state.aircraft.altM != null ? Math.round(state.aircraft.altM * 3.28084) : null;
+        const speedKt = state.aircraft.velocityMs != null ? Math.round(state.aircraft.velocityMs * 1.94384) : null;
+        const ageSec = Math.max(0, now - state.aircraft.seenTs);
+        const phase = state.aircraft.onGround ? "Au sol" : "En vol";
+        document.getElementById("telemetryText").textContent =
+          `${state.aircraft.callsign || state.aircraft.icao24} · ${phase}` +
+          (altFt != null ? ` · ${altFt} ft` : "") +
+          (speedKt != null ? ` · ${speedKt} kt` : "") +
+          ` · Signal il y a ${ageSec} s`;
+      } else {
+        document.getElementById("telemetryText").textContent = "Vol non détecté pour le moment";
+      }
+
+      const badge = document.getElementById("statusBadge");
+      if (state.lastError) {
+        badge.className = "badge warn";
+        badge.textContent = state.aircraft ? "Erreur réseau (dernière position gardée)" : "Erreur source";
+      } else if (state.aircraft) {
+        badge.className = "badge ok";
+        badge.textContent = state.lastSource || "En direct";
+      } else {
+        badge.className = "badge";
+        badge.textContent = state.auto ? "Recherche auto" : "En pause";
+      }
+
+      const pollStr = state.lastPollTs ? formatTime(state.lastPollTs) : "—";
+      const errSuffix = state.lastError ? ` · ${state.lastError}` : "";
+      document.getElementById("metaText").textContent = `Dernière vérification : ${pollStr}${errSuffix}`;
+
+      renderCandidates();
+    }
+
+    updateMapAirports();
+    render();
+    refreshNow();
+
+    setInterval(() => {
+      if (state.auto) {
+        refreshNow();
+      }
+    }, 20000);
   </script>
 </body>
 </html>
